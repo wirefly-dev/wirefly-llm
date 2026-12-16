@@ -1,0 +1,5 @@
+name: llm-tests
+flows:
+- summary
+- openai
+- anthropic

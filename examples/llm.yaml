@@ -1,0 +1,38 @@
+id: llm-example
+label: Ask AI
+nodes:
+- id: about
+  type: comment
+  x: 0
+  y: -90
+  config:
+    name: A sentence becomes a command
+    text: |-
+      The JSON schema makes the answer an object: {"room": ..., "action": ...}. Set the API key
+      (or ANTHROPIC_API_KEY), or switch Provider to openai for Ollama, then press the inject.
+  wires: []
+- id: say
+  type: inject
+  x: 0
+  y: 0
+  config:
+    name: it's cold
+    payload: '"It is freezing in the bedroom"'
+  wires: [[ask]]
+- id: ask
+  type: ask-ai
+  x: 230
+  y: 0
+  config:
+    name: to a command
+    system: Turn what the user says about the house into one command.
+    json_schema: '{"type": "object", "properties": {"room": {"type": "string"}, "action": {"type": "string",
+      "enum": ["heat", "cool", "light on", "light off", "none"]}}, "required": ["room", "action"], "additionalProperties":
+      false}'
+  wires: [[show]]
+- id: show
+  type: debug
+  x: 460
+  y: 0
+  config: {}
+  wires: []

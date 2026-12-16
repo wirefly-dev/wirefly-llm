@@ -1,0 +1,39 @@
+pages:
+- Tests
+layouts:
+  Tests:
+  - id: summary-light
+    x: 0
+    y: 0
+    w: 3
+    h: 1
+  - id: summary-text
+    x: 3
+    y: 0
+    w: 9
+    h: 1
+  - id: openai-text-light
+    x: 0
+    y: 1
+    w: 3
+    h: 1
+  - id: openai-json-light
+    x: 3
+    y: 1
+    w: 3
+    h: 1
+  - id: openai-unreachable-light
+    x: 6
+    y: 1
+    w: 3
+    h: 1
+  - id: anthropic-text-light
+    x: 9
+    y: 1
+    w: 3
+    h: 1
+  - id: anthropic-refusal-light
+    x: 0
+    y: 2
+    w: 3
+    h: 1

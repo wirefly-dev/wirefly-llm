@@ -1,0 +1,167 @@
+id: anthropic
+label: Claude
+nodes:
+- id: anthropic-report
+  type: link-out
+  x: 1380
+  y: -90
+  config:
+    name: to the summary
+    channel: llm-tests-results
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"abc"'
+  id: anthropic-text-in
+  type: inject
+  wires:
+  - - anthropic-text-ask
+  x: 0
+  y: 0
+- config:
+    api_key: test-key
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-claude-text
+    name: ask
+    system: sys
+  id: anthropic-text-ask
+  type: ask-ai
+  wires:
+  - - anthropic-text-check
+  x: 230
+  y: 0
+- config:
+    method: POST
+    url: /fake-claude-text/v1/messages
+  id: anthropic-text-ep
+  type: http-in
+  wires:
+  - - anthropic-text-answer
+  x: 230
+  y: 120
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    asked = body[\"messages\"][-1][\"content\"\
+      ]\n    if asked == \"refuse\":\n        content, stop = [], \"refusal\"\n    else:\n        text = f\"{body.get('system',\
+      \ '')}|{asked[::-1]}|{body.get('fallbacks')}\"\n        content, stop = [{\"type\": \"text\", \"text\": text}],\
+      \ \"end_turn\"\n    msg[\"payload\"] = {\n        \"id\": \"msg_test\", \"type\": \"message\", \"role\": \"\
+      assistant\", \"model\": body[\"model\"],\n        \"content\": content, \"stop_reason\": stop, \"stop_sequence\"\
+      : None,\n        \"stop_details\": {\"type\": \"refusal\", \"category\": \"cyber\", \"explanation\": \"not\
+      \ this\"} if stop == \"refusal\" else None,\n        \"usage\": {\"input_tokens\": 11, \"output_tokens\":\
+      \ 5},\n    }\n    return msg\n"
+    name: answer
+  id: anthropic-text-answer
+  type: function
+  wires:
+  - - anthropic-text-resp
+  x: 460
+  y: 120
+- config: {}
+  id: anthropic-text-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 120
+- id: anthropic-text-check
+  type: function
+  x: 920
+  y: 0
+  config:
+    name: 'check: Claude answers, with the fallback asked'
+    code:
+      $file: anthropic/anthropic-text-check.py
+  wires:
+  - - anthropic-text-light
+    - anthropic-report
+- id: anthropic-text-light
+  type: ui-light
+  x: 1150
+  y: 0
+  config:
+    name: Claude answers, with the fallback asked
+    group: Tests
+    label: Claude · Claude answers, with the fallback asked
+    property: ok
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"refuse"'
+  id: anthropic-refusal-in
+  type: inject
+  wires:
+  - - anthropic-refusal-ask
+  x: 0
+  y: 160
+- config:
+    api_key: test-key
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-claude-refusal
+    model: claude-haiku-5-5
+    name: ask
+  id: anthropic-refusal-ask
+  type: ask-ai
+  wires:
+  - []
+  x: 230
+  y: 160
+- config:
+    nodes:
+    - anthropic-refusal-ask
+    scope: selected nodes
+  id: anthropic-refusal-catch
+  type: catch
+  wires:
+  - - anthropic-refusal-check
+  x: 460
+  y: 220
+- config:
+    method: POST
+    url: /fake-claude-refusal/v1/messages
+  id: anthropic-refusal-ep
+  type: http-in
+  wires:
+  - - anthropic-refusal-answer
+  x: 230
+  y: 280
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    asked = body[\"messages\"][-1][\"content\"\
+      ]\n    if asked == \"refuse\":\n        content, stop = [], \"refusal\"\n    else:\n        text = f\"{body.get('system',\
+      \ '')}|{asked[::-1]}|{body.get('fallbacks')}\"\n        content, stop = [{\"type\": \"text\", \"text\": text}],\
+      \ \"end_turn\"\n    msg[\"payload\"] = {\n        \"id\": \"msg_test\", \"type\": \"message\", \"role\": \"\
+      assistant\", \"model\": body[\"model\"],\n        \"content\": content, \"stop_reason\": stop, \"stop_sequence\"\
+      : None,\n        \"stop_details\": {\"type\": \"refusal\", \"category\": \"cyber\", \"explanation\": \"not\
+      \ this\"} if stop == \"refusal\" else None,\n        \"usage\": {\"input_tokens\": 11, \"output_tokens\":\
+      \ 5},\n    }\n    return msg\n"
+    name: answer
+  id: anthropic-refusal-answer
+  type: function
+  wires:
+  - - anthropic-refusal-resp
+  x: 460
+  y: 280
+- config: {}
+  id: anthropic-refusal-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 280
+- id: anthropic-refusal-check
+  type: function
+  x: 920
+  y: 160
+  config:
+    name: 'check: A refusal is an error'
+    code:
+      $file: anthropic/anthropic-refusal-check.py
+  wires:
+  - - anthropic-refusal-light
+    - anthropic-report
+- id: anthropic-refusal-light
+  type: ui-light
+  x: 1150
+  y: 160
+  config:
+    name: A refusal is an error
+    group: Tests
+    label: Claude · A refusal is an error
+    property: ok
+  wires: []

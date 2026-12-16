@@ -1,0 +1,22 @@
+# What Wirefly reads to install this pack: see "Make a pack" in Wirefly's documentation.
+[pack]
+name = "llm"
+title = "AI (LLM)"
+version = "0.1.0"
+description = "Ask Claude, or a local model through Ollama or LM Studio: summarise, classify, extract JSON"
+license = "MIT"
+authors = ["X99"]
+homepage = "https://github.com/wirefly-dev/wirefly-llm"
+wirefly = ">=0.17"
+
+[python]
+requires = ["anthropic>=2.21,<3"]
+
+[nodes]
+files = ["llm_nodes.py"]
+
+[examples]
+flows = ["examples/llm.yaml"]
+
+[tests]
+flows = "examples/tests"

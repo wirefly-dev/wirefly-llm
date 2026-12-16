@@ -1,0 +1,208 @@
+id: openai
+label: OpenAI-compatible
+nodes:
+- id: openai-report
+  type: link-out
+  x: 1380
+  y: -90
+  config:
+    name: to the summary
+    channel: llm-tests-results
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"ping"'
+  id: openai-text-in
+  type: inject
+  wires:
+  - - openai-text-ask
+  x: 0
+  y: 0
+- config:
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-openai-text/v1
+    model: tiny
+    name: ask
+    provider: openai
+    system: be brief
+  id: openai-text-ask
+  type: ask-ai
+  wires:
+  - - openai-text-check
+  x: 230
+  y: 0
+- config:
+    method: POST
+    url: /fake-openai-text/v1/chat/completions
+  id: openai-text-ep
+  type: http-in
+  wires:
+  - - openai-text-answer
+  x: 230
+  y: 120
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    asked = body[\"messages\"][-1][\"content\"\
+      ]\n    system = body[\"messages\"][0][\"content\"] if body[\"messages\"][0][\"role\"] == \"system\" else \"\
+      \"\n    if \"response_format\" in body:\n        content = '{\"room\": \"bedroom\", \"action\": \"heat\"}'\n\
+      \    else:\n        content = f\"{system}|{asked.upper()}\"\n    msg[\"payload\"] = {\n        \"model\":\
+      \ body[\"model\"] + \"-served\",\n        \"choices\": [{\"message\": {\"role\": \"assistant\", \"content\"\
+      : content}, \"finish_reason\": \"stop\"}],\n        \"usage\": {\"prompt_tokens\": 7, \"completion_tokens\"\
+      : 3},\n    }\n    return msg\n"
+    name: answer
+  id: openai-text-answer
+  type: function
+  wires:
+  - - openai-text-resp
+  x: 460
+  y: 120
+- config: {}
+  id: openai-text-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 120
+- id: openai-text-check
+  type: function
+  x: 920
+  y: 0
+  config:
+    name: 'check: Text answer, with the instructions'
+    code:
+      $file: openai/openai-text-check.py
+  wires:
+  - - openai-text-light
+    - openai-report
+- id: openai-text-light
+  type: ui-light
+  x: 1150
+  y: 0
+  config:
+    name: Text answer, with the instructions
+    group: Tests
+    label: OpenAI-compatible · Text answer, with the instructions
+    property: ok
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '{said: cold}'
+  id: openai-json-in
+  type: inject
+  wires:
+  - - openai-json-ask
+  x: 0
+  y: 160
+- config:
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-openai-json/v1
+    json_schema: '{"type": "object"}'
+    name: ask
+    provider: openai
+  id: openai-json-ask
+  type: ask-ai
+  wires:
+  - - openai-json-check
+  x: 230
+  y: 160
+- config:
+    method: POST
+    url: /fake-openai-json/v1/chat/completions
+  id: openai-json-ep
+  type: http-in
+  wires:
+  - - openai-json-answer
+  x: 230
+  y: 280
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    asked = body[\"messages\"][-1][\"content\"\
+      ]\n    system = body[\"messages\"][0][\"content\"] if body[\"messages\"][0][\"role\"] == \"system\" else \"\
+      \"\n    if \"response_format\" in body:\n        content = '{\"room\": \"bedroom\", \"action\": \"heat\"}'\n\
+      \    else:\n        content = f\"{system}|{asked.upper()}\"\n    msg[\"payload\"] = {\n        \"model\":\
+      \ body[\"model\"] + \"-served\",\n        \"choices\": [{\"message\": {\"role\": \"assistant\", \"content\"\
+      : content}, \"finish_reason\": \"stop\"}],\n        \"usage\": {\"prompt_tokens\": 7, \"completion_tokens\"\
+      : 3},\n    }\n    return msg\n"
+    name: answer
+  id: openai-json-answer
+  type: function
+  wires:
+  - - openai-json-resp
+  x: 460
+  y: 280
+- config: {}
+  id: openai-json-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 280
+- id: openai-json-check
+  type: function
+  x: 920
+  y: 160
+  config:
+    name: 'check: A JSON schema gives an object'
+    code:
+      $file: openai/openai-json-check.py
+  wires:
+  - - openai-json-light
+    - openai-report
+- id: openai-json-light
+  type: ui-light
+  x: 1150
+  y: 160
+  config:
+    name: A JSON schema gives an object
+    group: Tests
+    label: OpenAI-compatible · A JSON schema gives an object
+    property: ok
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"hi"'
+  id: openai-unreachable-in
+  type: inject
+  wires:
+  - - openai-unreachable-ask
+  x: 0
+  y: 320
+- config:
+    base_url: http://127.0.0.1:9/v1
+    name: ask
+    provider: openai
+    timeout: 5
+  id: openai-unreachable-ask
+  type: ask-ai
+  wires:
+  - []
+  x: 230
+  y: 320
+- config:
+    nodes:
+    - openai-unreachable-ask
+    scope: selected nodes
+  id: openai-unreachable-catch
+  type: catch
+  wires:
+  - - openai-unreachable-check
+  x: 460
+  y: 380
+- id: openai-unreachable-check
+  type: function
+  x: 920
+  y: 320
+  config:
+    name: 'check: A server out of reach is an error'
+    code:
+      $file: openai/openai-unreachable-check.py
+  wires:
+  - - openai-unreachable-light
+    - openai-report
+- id: openai-unreachable-light
+  type: ui-light
+  x: 1150
+  y: 320
+  config:
+    name: A server out of reach is an error
+    group: Tests
+    label: OpenAI-compatible · A server out of reach is an error
+    property: ok
+  wires: []
