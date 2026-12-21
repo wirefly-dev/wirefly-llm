@@ -1,0 +1,90 @@
+id: llm-agent-example
+label: AI agent
+nodes:
+- id: about
+  type: comment
+  x: 0
+  y: -90
+  config:
+    name: An agent with two tools
+    text: |-
+      Each Link in named tool:<name> is a tool; its node name tells the model what it does. The agent asks
+      them, then answers. Set the API key (or ANTHROPIC_API_KEY), or switch Provider to openai for Ollama
+      with a model that supports tools (qwen3, llama3.2), then press the inject.
+  wires: []
+- id: question
+  type: inject
+  x: 0
+  y: 0
+  config:
+    name: warm enough?
+    payload: '"Is it warm enough in the living room? Turn the heating on if it is under 19 °C."'
+  wires: [[agent]]
+- id: agent
+  type: ai-agent
+  x: 230
+  y: 0
+  config:
+    name: house agent
+    system: You run the house. Use the tools, then answer in one short sentence.
+  wires: [[answer]]
+- id: answer
+  type: debug
+  x: 460
+  y: 0
+  config: {}
+  wires: []
+- id: temperature-tool
+  type: link-in
+  x: 0
+  y: 150
+  config:
+    name: 'Temperature of a room in °C. Input: the room name'
+    channel: tool:temperature
+  wires: [[temperature]]
+- id: temperature
+  type: function
+  x: 230
+  y: 150
+  config:
+    name: read the sensor
+    code: |
+      def on_message(msg, send):
+          readings = {"living room": 17.5, "bedroom": 19.0}
+          msg["payload"] = readings.get(msg["payload"].strip().lower(), "no sensor in this room")
+          return msg
+  wires: [[temperature-back]]
+- id: temperature-back
+  type: link-out
+  x: 460
+  y: 150
+  config:
+    mode: return
+  wires: []
+- id: heating-tool
+  type: link-in
+  x: 0
+  y: 240
+  config:
+    name: 'Turns the heating of a room on or off. Input: the room, then on or off'
+    channel: tool:heating
+  wires: [[heating]]
+- id: heating
+  type: function
+  x: 230
+  y: 240
+  config:
+    name: switch the heating
+    code: |
+      def on_message(msg, send):
+          node.status("orange", f"heating: {msg['payload']}")
+          msg["payload"] = "done"
+          return msg
+  wires: [[heating-back]]
+- id: heating-back
+  type: link-out
+  x: 460
+  y: 240
+  config:
+    mode: return
+  wires: []

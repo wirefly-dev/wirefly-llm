@@ -1,0 +1,205 @@
+id: agent
+label: AI agent
+nodes:
+- id: agent-report
+  type: link-out
+  x: 1380
+  y: -90
+  config:
+    name: to the summary
+    channel: llm-tests-results
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"llmtest_double"'
+  id: agent-openai-in
+  type: inject
+  wires:
+  - - agent-openai-ask
+  x: 0
+  y: 0
+- config:
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-agent-openai/v1
+    name: agent
+    provider: openai
+  id: agent-openai-ask
+  type: ai-agent
+  wires:
+  - - agent-openai-check
+  x: 230
+  y: 0
+- config:
+    method: POST
+    url: /fake-agent-openai/v1/chat/completions
+  id: agent-openai-ep
+  type: http-in
+  wires:
+  - - agent-openai-answer
+  x: 230
+  y: 120
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    last = body[\"messages\"][-1]\n    if last[\"\
+      role\"] == \"tool\":\n        message = {\"role\": \"assistant\", \"content\": \"tool said \" + last[\"content\"\
+      ]}\n    else:\n        names = [t[\"function\"][\"name\"] for t in body.get(\"tools\", [])]\n        call\
+      \ = {\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": last[\"content\"], \"arguments\": '{\"\
+      input\": \"21\"}'}}\n        message = {\"role\": \"assistant\", \"content\": None, \"tool_calls\": [call]}\
+      \ if last[\"content\"] in names else {\"role\": \"assistant\", \"content\": \"no such tool\"}\n    msg[\"\
+      payload\"] = {\"model\": body[\"model\"], \"choices\": [{\"message\": message, \"finish_reason\": \"stop\"\
+      }], \"usage\": {\"prompt_tokens\": 1, \"completion_tokens\": 1}}\n    return msg\n"
+    name: answer
+  id: agent-openai-answer
+  type: function
+  wires:
+  - - agent-openai-resp
+  x: 460
+  y: 120
+- config: {}
+  id: agent-openai-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 120
+- config:
+    channel: tool:llmtest_double
+    name: Doubles a number
+  id: agent-openai-tool
+  type: link-in
+  wires:
+  - - agent-openai-work
+  x: 0
+  y: 240
+- config:
+    code: "def on_message(msg, send):\n    msg['payload'] = int(msg['payload']) * 2\n    return msg\n"
+    name: work
+  id: agent-openai-work
+  type: function
+  wires:
+  - - agent-openai-back
+  x: 230
+  y: 240
+- config:
+    mode: return
+  id: agent-openai-back
+  type: link-out
+  wires: []
+  x: 460
+  y: 240
+- id: agent-openai-check
+  type: function
+  x: 920
+  y: 0
+  config:
+    name: 'check: A local model calls a tool flow'
+    code:
+      $file: agent/agent-openai-check.py
+  wires:
+  - - agent-openai-light
+    - agent-report
+- id: agent-openai-light
+  type: ui-light
+  x: 1150
+  y: 0
+  config:
+    name: A local model calls a tool flow
+    group: Tests
+    label: AI agent · A local model calls a tool flow
+    property: ok
+  wires: []
+- config:
+    name: send
+    once: true
+    payload: '"llmtest_shout"'
+  id: agent-claude-in
+  type: inject
+  wires:
+  - - agent-claude-ask
+  x: 0
+  y: 160
+- config:
+    api_key: test-key
+    base_url: http://127.0.0.1:${WIREFLY_PORT:-1890}/fake-agent-claude
+    name: agent
+  id: agent-claude-ask
+  type: ai-agent
+  wires:
+  - - agent-claude-check
+  x: 230
+  y: 160
+- config:
+    method: POST
+    url: /fake-agent-claude/v1/messages
+  id: agent-claude-ep
+  type: http-in
+  wires:
+  - - agent-claude-answer
+  x: 230
+  y: 280
+- config:
+    code: "def on_message(msg, send):\n    body = msg[\"payload\"]\n    last = body[\"messages\"][-1][\"content\"\
+      ]\n    if isinstance(last, list):\n        content, stop = [{\"type\": \"text\", \"text\": \"tool said \"\
+      \ + last[0][\"content\"]}], \"end_turn\"\n    else:\n        about = {t[\"name\"]: t[\"description\"] for\
+      \ t in body.get(\"tools\", [])}\n        content, stop = [{\"type\": \"tool_use\", \"id\": \"tu1\", \"name\"\
+      : last, \"input\": {\"input\": about.get(last, \"?\")}}], \"tool_use\"\n    msg[\"payload\"] = {\n       \
+      \ \"id\": \"msg_test\", \"type\": \"message\", \"role\": \"assistant\", \"model\": body[\"model\"],\n    \
+      \    \"content\": content, \"stop_reason\": stop, \"stop_sequence\": None, \"usage\": {\"input_tokens\": 2,\
+      \ \"output_tokens\": 1},\n    }\n    return msg\n"
+    name: answer
+  id: agent-claude-answer
+  type: function
+  wires:
+  - - agent-claude-resp
+  x: 460
+  y: 280
+- config: {}
+  id: agent-claude-resp
+  type: http-response
+  wires: []
+  x: 690
+  y: 280
+- config:
+    channel: tool:llmtest_shout
+    name: says it louder
+  id: agent-claude-tool
+  type: link-in
+  wires:
+  - - agent-claude-work
+  x: 0
+  y: 400
+- config:
+    code: "def on_message(msg, send):\n    msg['payload'] = msg['payload'].upper() + '!'\n    return msg\n"
+    name: work
+  id: agent-claude-work
+  type: function
+  wires:
+  - - agent-claude-back
+  x: 230
+  y: 400
+- config:
+    mode: return
+  id: agent-claude-back
+  type: link-out
+  wires: []
+  x: 460
+  y: 400
+- id: agent-claude-check
+  type: function
+  x: 920
+  y: 160
+  config:
+    name: 'check: Claude calls a tool flow, named by its Link in'
+    code:
+      $file: agent/agent-claude-check.py
+  wires:
+  - - agent-claude-light
+    - agent-report
+- id: agent-claude-light
+  type: ui-light
+  x: 1150
+  y: 160
+  config:
+    name: Claude calls a tool flow, named by its Link in
+    group: Tests
+    label: AI agent · Claude calls a tool flow, named by its Link in
+    property: ok
+  wires: []

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent / "examples" / "tests"
 CHANNEL = "llm-tests-results"
 BASE = "http://127.0.0.1:${WIREFLY_PORT:-1890}"  # the pytest sets WIREFLY_PORT, `wirefly run` too
 
-TABS = {"openai": "OpenAI-compatible", "anthropic": "Claude"}
+TABS = {"openai": "OpenAI-compatible", "anthropic": "Claude", "agent": "AI agent"}
 
 
 @dataclass
@@ -91,6 +91,46 @@ msg["payload"] = {
 }
 return msg"""
 
+# the agent fakes: first call the tool named in the question, then answer with what it said
+AGENT_OPENAI = """\
+body = msg["payload"]
+last = body["messages"][-1]
+if last["role"] == "tool":
+    message = {"role": "assistant", "content": "tool said " + last["content"]}
+else:
+    names = [t["function"]["name"] for t in body.get("tools", [])]
+    call = {"id": "c1", "type": "function", "function": {"name": last["content"], "arguments": '{"input": "21"}'}}
+    message = {"role": "assistant", "content": None, "tool_calls": [call]} if last["content"] in names else {"role": "assistant", "content": "no such tool"}
+msg["payload"] = {"model": body["model"], "choices": [{"message": message, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+return msg"""
+
+AGENT_ANTHROPIC = """\
+body = msg["payload"]
+last = body["messages"][-1]["content"]
+if isinstance(last, list):
+    content, stop = [{"type": "text", "text": "tool said " + last[0]["content"]}], "end_turn"
+else:
+    about = {t["name"]: t["description"] for t in body.get("tools", [])}
+    content, stop = [{"type": "tool_use", "id": "tu1", "name": last, "input": {"input": about.get(last, "?")}}], "tool_use"
+msg["payload"] = {
+    "id": "msg_test", "type": "message", "role": "assistant", "model": body["model"],
+    "content": content, "stop_reason": stop, "stop_sequence": None, "usage": {"input_tokens": 2, "output_tokens": 1},
+}
+return msg"""
+
+
+def tool(channel: str, name: str, code: str) -> list[dict]:
+    """A tool flow: Link in tool:<name>, a Function, Link out in return mode."""
+    return [
+        n("tool", "link-in", 0, 240, {"name": name, "channel": channel}, ["work"]),
+        fn("work", code, ["back"], 230, 240),
+        n("back", "link-out", 460, 240, {"mode": "return"}, None),
+    ]
+
+
+def agent(to: list[str], **config: Any) -> dict:
+    return n("ask", "ai-agent", 230, 0, {"name": "agent", **config}, to)
+
 
 def fake(path: str, code: str, dy: int) -> list[dict]:
     return [
@@ -129,6 +169,12 @@ def claude(name: str) -> tuple[dict[str, str], list[dict]]:
 
 
 OA_TEXT, OA_JSON = openai("openai-text"), openai("openai-json")
+AG_OPENAI = {"provider": "openai", "base_url": f"{BASE}/fake-agent-openai/v1"}, fake(
+    "/fake-agent-openai/v1/chat/completions", AGENT_OPENAI, 120
+)
+AG_CLAUDE = {"api_key": "test-key", "base_url": f"{BASE}/fake-agent-claude"}, fake(
+    "/fake-agent-claude/v1/messages", AGENT_ANTHROPIC, 120
+)
 CL_TEXT, CL_REFUSAL = claude("claude-text"), claude("claude-refusal")
 
 CHECKS = [
@@ -170,6 +216,30 @@ CHECKS = [
         "A refusal is an error",
         [*caught('"refuse"', **CL_REFUSAL[0], model="claude-haiku-5-5"), *CL_REFUSAL[1]],
         ERR + "return len(msgs) == 1 and 'declined the request: not this' in shown[0], shown",
+    ),
+    Check(
+        "agent",
+        "openai",
+        "A local model calls a tool flow",
+        [
+            inject('"llmtest_double"', "ask"),
+            agent(["check"], **AG_OPENAI[0]),
+            *AG_OPENAI[1],
+            *tool("tool:llmtest_double", "Doubles a number", "msg['payload'] = int(msg['payload']) * 2\nreturn msg"),
+        ],
+        "m = msgs[0]\nreturn len(msgs) == 1 and m['payload'] == 'tool said 42' and m['llm']['tools'] == [{'tool': 'llmtest_double', 'input': '21', 'output': 42}], msgs",
+    ),
+    Check(
+        "agent",
+        "claude",
+        "Claude calls a tool flow, named by its Link in",
+        [
+            inject('"llmtest_shout"', "ask"),
+            agent(["check"], **AG_CLAUDE[0]),
+            *AG_CLAUDE[1],
+            *tool("tool:llmtest_shout", "says it louder", "msg['payload'] = msg['payload'].upper() + '!'\nreturn msg"),
+        ],
+        "m = msgs[0]\nreturn len(msgs) == 1 and m['payload'] == 'tool said SAYS IT LOUDER!' and m['llm']['model'] == 'claude-opus-5-5', msgs",
     ),
 ]
 

@@ -16,7 +16,7 @@ requires = ["anthropic>=2.21,<3"]
 files = ["llm_nodes.py"]
 
 [examples]
-flows = ["examples/llm.yaml"]
+flows = ["examples/llm.yaml", "examples/agent.yaml"]
 
 [tests]
 flows = "examples/tests"

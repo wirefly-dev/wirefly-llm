@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import time
 from typing import Any, Literal
 
 import anthropic
 import httpx
 from pydantic import field_validator
-from wirefly.node import Field, Msg, Node, SendFn
+from wirefly.node import Field, Msg, Node, SendFn, new_msgid
 
 DEFAULT_MODEL = {"anthropic": "claude-opus-5-5", "openai": "llama3.2"}
 DEFAULT_BASE_URL = {"anthropic": "", "openai": "http://localhost:11434/v1"}
 # models taking the server-side fallback on a refusal ("default": the API picks the substitute)
 FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+TOOL_PREFIX = "tool:"
+# what the model sends a tool: one text, the tool flow's msg.payload
+TOOL_INPUT = {
+    "type": "object",
+    "properties": {"input": {"type": "string", "description": "what to ask or tell the tool"}},
+    "required": ["input"],
+}
 
 
 def _prompt(payload: Any) -> str:
@@ -130,11 +139,12 @@ class AskAI(Node):
         system = msg["system"] if isinstance(msg.get("system"), str) else self.config.system
         self.status("blue", f"{self._model}…")
         started = time.monotonic()
+        tools = self._tools()
         try:
             if self.config.provider == "anthropic":
-                answer, info = await self._ask_claude(prompt, system)
+                answer, info = await self._ask_claude(prompt, system, tools)
             else:
-                answer, info = await self._ask_openai(prompt, system)
+                answer, info = await self._ask_openai(prompt, system, tools)
         except Exception:
             self.status("red", "failed")
             raise
@@ -155,16 +165,17 @@ class AskAI(Node):
         except ValueError:
             raise ValueError(f"the model did not answer JSON ({stop}): {text[:200]!r}") from None
 
-    async def _ask_claude(self, prompt: str, system: str) -> tuple[Any, dict[str, Any]]:
-        params: dict[str, Any] = {
-            "model": self._model,
-            "max_tokens": self.config.max_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-        if system:
-            params["system"] = system
-        if self._schema is not None:
-            params["output_config"] = {"format": {"type": "json_schema", "schema": self._schema}}
+    def _tools(self) -> dict[str, tuple[Node, str]]:
+        """Ask AI has none; the AI agent's are the Link in nodes named tool:<name>."""
+        return {}
+
+    async def _use(self, tools: dict[str, tuple[Node, str]], name: str, args: Any, calls: list) -> tuple[str, bool]:
+        raise NotImplementedError  # only the AI agent has tools
+
+    def _info(self, model: str, used: list[int], stop: str | None) -> dict[str, Any]:
+        return {"model": model, "input_tokens": used[0], "output_tokens": used[1], "stop_reason": stop}
+
+    async def _claude_create(self, params: dict[str, Any]) -> Any:
         try:
             if self._model in FALLBACK_MODELS:
                 r = await self._claude.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **params)
@@ -188,23 +199,45 @@ class AskAI(Node):
             details = getattr(r, "stop_details", None)
             why = getattr(details, "explanation", None) or getattr(details, "category", None) or "no reason given"
             raise PermissionError(f"the model declined the request: {why}")
-        text = "".join(b.text for b in r.content if b.type == "text")
-        info = {
-            "model": r.model,
-            "input_tokens": r.usage.input_tokens,
-            "output_tokens": r.usage.output_tokens,
-            "stop_reason": r.stop_reason,
-        }
-        return self._answer(text, r.stop_reason, r.stop_reason == "max_tokens"), info
+        return r
 
-    async def _ask_openai(self, prompt: str, system: str) -> tuple[Any, dict[str, Any]]:
-        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
-        body: dict[str, Any] = {"model": self._model, "messages": messages, "max_tokens": self.config.max_tokens}
+    async def _ask_claude(
+        self, prompt: str, system: str, tools: dict[str, tuple[Node, str]]
+    ) -> tuple[Any, dict[str, Any]]:
+        messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+        params: dict[str, Any] = {"model": self._model, "max_tokens": self.config.max_tokens}
+        if system:
+            params["system"] = system
         if self._schema is not None:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": "answer", "schema": self._schema},
-            }
+            params["output_config"] = {"format": {"type": "json_schema", "schema": self._schema}}
+        if tools:
+            params["tools"] = [
+                {"name": name, "description": about, "input_schema": TOOL_INPUT} for name, (_, about) in tools.items()
+            ]
+        used, calls = [0, 0], []
+        for _ in range(self._max_steps()):
+            r = await self._claude_create({**params, "messages": messages})
+            used[0] += r.usage.input_tokens
+            used[1] += r.usage.output_tokens
+            if r.stop_reason != "tool_use":
+                text = "".join(b.text for b in r.content if b.type == "text")
+                info = self._info(r.model, used, r.stop_reason)
+                if tools:
+                    info["tools"] = calls
+                return self._answer(text, r.stop_reason, r.stop_reason == "max_tokens"), info
+            messages.append({"role": "assistant", "content": r.content})  # thinking blocks too, unchanged
+            results = []
+            for b in r.content:
+                if b.type == "tool_use":
+                    out, failed = await self._use(tools, b.name, b.input, calls)
+                    results.append({"type": "tool_result", "tool_use_id": b.id, "content": out, "is_error": failed})
+            messages.append({"role": "user", "content": results})
+        raise ValueError(f"no final answer after {self._max_steps()} steps (Max steps)")
+
+    def _max_steps(self) -> int:
+        return 1
+
+    async def _openai_post(self, body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         try:
             r = await self._http.post("/chat/completions", json=body)
         except httpx.HTTPError as exc:
@@ -216,15 +249,157 @@ class AskAI(Node):
         try:
             data = r.json()
             choice = data["choices"][0]
-            text = choice["message"]["content"] or ""
-            usage = data.get("usage") or {}
+            if not isinstance(choice["message"], dict):
+                raise TypeError
         except (ValueError, KeyError, IndexError, TypeError):
             raise ValueError(f"{self._base_url} did not answer like the OpenAI API: {r.text[:200]!r}") from None
-        stop = choice.get("finish_reason")
-        info = {
-            "model": data.get("model") or self._model,
-            "input_tokens": int(usage.get("prompt_tokens") or 0),
-            "output_tokens": int(usage.get("completion_tokens") or 0),
-            "stop_reason": stop,
-        }
-        return self._answer(text, stop, stop == "length"), info
+        return data, choice
+
+    async def _ask_openai(
+        self, prompt: str, system: str, tools: dict[str, tuple[Node, str]]
+    ) -> tuple[Any, dict[str, Any]]:
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        body: dict[str, Any] = {"model": self._model, "max_tokens": self.config.max_tokens}
+        if self._schema is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "schema": self._schema},
+            }
+        if tools:
+            body["tools"] = [
+                {"type": "function", "function": {"name": name, "description": about, "parameters": TOOL_INPUT}}
+                for name, (_, about) in tools.items()
+            ]
+        used, calls = [0, 0], []
+        for _ in range(self._max_steps()):
+            data, choice = await self._openai_post({**body, "messages": messages})
+            usage = data.get("usage") or {}
+            used[0] += int(usage.get("prompt_tokens") or 0)
+            used[1] += int(usage.get("completion_tokens") or 0)
+            message = choice["message"]
+            asked = message.get("tool_calls") or []
+            if not asked or not tools:
+                stop = choice.get("finish_reason")
+                info = self._info(data.get("model") or self._model, used, stop)
+                if tools:
+                    info["tools"] = calls
+                return self._answer(message.get("content") or "", stop, stop == "length"), info
+            messages.append(message)
+            for call in asked:
+                fn = call.get("function") or {}
+                args = fn.get("arguments")
+                if isinstance(args, str):  # OpenAI sends JSON text, Ollama an object
+                    try:
+                        args = json.loads(args or "{}")
+                    except ValueError:
+                        args = {"input": args}
+                out, _failed = await self._use(tools, str(fn.get("name")), args, calls)
+                messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": out})
+        raise ValueError(f"no final answer after {self._max_steps()} steps (Max steps)")
+
+
+class AiAgent(AskAI):
+    """An AI model that can use the project's flows as tools: it asks them, reads their answers, then answers.
+
+    Each **Link in** whose channel starts with `tool:` is a tool, on any tab: `tool:lights` is the tool
+    `lights`, and the Link in node's name tells the model what it does ("Turns a room's lights on or off;
+    input: the room and on or off"). The flow behind it does the work and answers with a **Link out** in
+    `return` mode, as for a **Link call**.
+
+    ### Inputs
+    - `payload` — the request ("Is the garage door open? Close it if it is."). Text as it is; any other value
+      as JSON.
+    - `system` — instructions for this message only, instead of **Instructions**.
+
+    ### Outputs
+    - **Output** — the same message, `payload` the final answer: text, or with a **JSON schema** the object it
+      describes. `msg.llm` = `{"model", "input_tokens", "output_tokens", "stop_reason", "seconds", "tools"}`,
+      `tools` the calls it made: `[{"tool", "input", "output", "error"}]`.
+
+    ### What a tool flow gets
+    - `payload` — the text the model wrote for the tool ("garage", "kitchen off").
+    - `topic` — the tool's name.
+    - The tool answers with its `payload`: text as it is, any other value as JSON. The model reads it and
+      may call more tools before it answers.
+
+    ### Configuration
+    The same as **Ask AI** (provider, model, base URL, API key, instructions, JSON schema, max tokens,
+    timeout), plus:
+    - **Max steps** — how many times the model may answer with tool calls before it must give the final
+      answer, from 1 to 50. Default 10. Past it, the message fails with an error.
+    - **Tool timeout** — seconds to wait for a tool's answer, from 1 to 600. Default 30. A tool that does not
+      answer in time is reported to the model as failed, and the model goes on.
+
+    ### Details
+    - The model only sees the tool names and their Link in names: give each Link in a name that says what the
+      tool does and what to write to it.
+    - Tools are read again for each message: deploy a new `tool:` flow and the next request can use it.
+    - A channel name keeps letters, digits, `_` and `-` (others become `_`), 64 at most. Two Link in nodes
+      with the same tool name are an error.
+    - With a local model (Ollama, LM Studio), pick one that supports tools: `llama3.2`, `qwen3`, `mistral-nemo`…
+    - The status shows the tool being called, then the time and tokens of the whole request.
+    - Each message is a new request: the agent does not remember the previous ones.
+    """
+
+    type = "ai-agent"
+    label = "AI agent"
+    category = "function"
+    icon = "bot"
+
+    class Config(AskAI.Config):
+        max_steps: int = Field(default=10, ge=1, le=50, title="Max steps")
+        tool_timeout: float = Field(default=30, ge=1, le=600, title="Tool timeout")
+
+    async def on_start(self) -> None:
+        await super().on_start()
+        self._pending: dict[str, asyncio.Future[Msg]] = {}
+
+    def _max_steps(self) -> int:
+        return self.config.max_steps
+
+    def _tools(self) -> dict[str, tuple[Node, str]]:
+        tools: dict[str, tuple[Node, str]] = {}
+        for node in self._rt.link_ins(self):
+            channel = str(node.config.channel).strip()
+            if not channel.startswith(TOOL_PREFIX):
+                continue
+            name = re.sub(r"[^A-Za-z0-9_-]", "_", channel.removeprefix(TOOL_PREFIX).strip())[:64]
+            if not name:
+                continue
+            if name in tools:
+                raise ValueError(f'two Link in nodes for the tool "{name}": one per tool')
+            tools[name] = (node, node.name or name)
+        return tools
+
+    async def _use(self, tools: dict[str, tuple[Node, str]], name: str, args: Any, calls: list) -> tuple[str, bool]:
+        text = args.get("input", "") if isinstance(args, dict) and set(args) <= {"input"} else args
+        call: dict[str, Any] = {"tool": name, "input": text}
+        calls.append(call)
+        if name not in tools:
+            call["error"] = f"no tool named {name!r}"
+            return call["error"], True
+        self.status("blue", f"{name}…")
+        call_id = new_msgid()
+        answer = self._pending[call_id] = asyncio.get_running_loop().create_future()
+        msg: Msg = {"_msgid": new_msgid(), "payload": text, "topic": name}
+        msg["_linkSource"] = [{"node": self.id, "id": call_id}]
+        self._rt.link_deliver(self, tools[name][0], msg)
+        try:
+            reply = await asyncio.wait_for(answer, self.config.tool_timeout)
+        except TimeoutError:
+            call["error"] = f"no answer within {self.config.tool_timeout:g} s"
+            return call["error"], True
+        finally:
+            self._pending.pop(call_id, None)
+        call["output"] = reply.get("payload")
+        try:
+            return _prompt(call["output"]), False
+        except ValueError as exc:
+            call["error"] = str(exc)
+            return call["error"], True
+
+    def answer(self, call_id: str, msg: Msg) -> None:
+        """A tool flow's Link out (return mode) answers: Wirefly calls this. Late or second answers are dropped."""
+        future = self._pending.get(call_id)
+        if future is not None and not future.done():
+            future.set_result(msg)

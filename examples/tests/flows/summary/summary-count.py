@@ -1,4 +1,4 @@
-TOTAL = 5
+TOTAL = 7
 
 
 def on_message(msg, send):

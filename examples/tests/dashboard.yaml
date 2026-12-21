@@ -37,3 +37,13 @@ layouts:
     y: 2
     w: 3
     h: 1
+  - id: agent-openai-light
+    x: 3
+    y: 2
+    w: 3
+    h: 1
+  - id: agent-claude-light
+    x: 6
+    y: 2
+    w: 3
+    h: 1
