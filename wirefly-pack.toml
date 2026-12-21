@@ -7,7 +7,7 @@ description = "Ask Claude, or a local model through Ollama or LM Studio: summari
 license = "MIT"
 authors = ["X99"]
 homepage = "https://github.com/wirefly-dev/wirefly-llm"
-wirefly = ">=0.17"
+wirefly = ">=0.19"
 
 [python]
 requires = ["anthropic>=2.21,<3"]

@@ -15,7 +15,7 @@ In Wirefly: **Manage palette** › **Install**, then either pick **AI (LLM)** in
 *From git* and give this repository's address, `https://github.com/wirefly-dev/wirefly-llm` (a path to a
 local clone works too). Then **Preview**.
 
-Wirefly reads `wirefly-pack.toml` and shows every check it made: the Wirefly version it needs (0.17 or later),
+Wirefly reads `wirefly-pack.toml` and shows every check it made: the Wirefly version it needs (0.19 or later),
 the node file, and the Python package it installs (anthropic). The nodes appear in the palette's **Function**
 category.
 
