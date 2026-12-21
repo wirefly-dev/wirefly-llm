@@ -169,11 +169,13 @@ def claude(name: str) -> tuple[dict[str, str], list[dict]]:
 
 
 OA_TEXT, OA_JSON = openai("openai-text"), openai("openai-json")
-AG_OPENAI = {"provider": "openai", "base_url": f"{BASE}/fake-agent-openai/v1"}, fake(
-    "/fake-agent-openai/v1/chat/completions", AGENT_OPENAI, 120
+AG_OPENAI = (
+    {"provider": "openai", "base_url": f"{BASE}/fake-agent-openai/v1"},
+    fake("/fake-agent-openai/v1/chat/completions", AGENT_OPENAI, 120),
 )
-AG_CLAUDE = {"api_key": "test-key", "base_url": f"{BASE}/fake-agent-claude"}, fake(
-    "/fake-agent-claude/v1/messages", AGENT_ANTHROPIC, 120
+AG_CLAUDE = (
+    {"api_key": "test-key", "base_url": f"{BASE}/fake-agent-claude"},
+    fake("/fake-agent-claude/v1/messages", AGENT_ANTHROPIC, 120),
 )
 CL_TEXT, CL_REFUSAL = claude("claude-text"), claude("claude-refusal")
 
