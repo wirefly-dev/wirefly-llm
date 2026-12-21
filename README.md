@@ -72,7 +72,8 @@ Ollama or LM Studio (`qwen3`, `llama3.2`…). **Max steps** (10) caps the rounds
 flows are read again for each message, so a new one is usable once deployed.
 
 The tool flows are the agent's reach: give it only the ones it may use. A voice assistant is the same flow
-with **wirefly-voice** around it: the transcript into the agent, its answer to the speech output.
+with [wirefly-voice](https://github.com/wirefly-dev/wirefly-voice) around it: the wake word's command into the
+agent, its answer to Text to speech. That pack's `examples/assistant.yaml` is one, ready to use.
 
 ## Example flows
 
