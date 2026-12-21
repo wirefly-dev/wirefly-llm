@@ -1587,7 +1587,7 @@ wheels = [
 
 [[package]]
 name = "wirefly"
-version = "0.17.0"
+version = "0.18.0"
 source = { editable = "../wirefly/backend" }
 dependencies = [
     { name = "aiomqtt" },

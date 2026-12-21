@@ -77,7 +77,7 @@ nodes:
     name: switch the heating
     code: |
       def on_message(msg, send):
-          node.status("orange", f"heating: {msg['payload']}")
+          node.status("yellow", f"heating: {msg['payload']}")
           msg["payload"] = "done"
           return msg
   wires: [[heating-back]]

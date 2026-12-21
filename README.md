@@ -16,10 +16,10 @@ In Wirefly: **Manage palette** › **Install**, then either pick **AI (LLM)** in
 local clone works too). Then **Preview**.
 
 Wirefly reads `wirefly-pack.toml` and shows every check it made: the Wirefly version it needs (0.17 or later),
-the node file, and the Python package it installs (anthropic). The node appears in the palette's **Function**
+the node file, and the Python package it installs (anthropic). The nodes appear in the palette's **Function**
 category.
 
-## Node
+## Nodes
 
 ### Ask AI
 
@@ -51,23 +51,48 @@ Sonnet 5.5, a request declined by a safety rule is first retried by Anthropic on
 
 Each message is a new question: the model does not remember the previous ones.
 
+### AI agent
+
+![AI agent with Claude: it reads the living room's temperature, then turns the heating on](docs/nodes/ai-agent.png)
+
+**AI agent** is Ask AI with tools: the project's own flows. Each **Link in** whose channel starts with `tool:`
+is one, on any tab: `tool:temperature` is the tool `temperature`, and the Link in node's **name** tells the model
+what it does and what to write to it ("Temperature of a room in °C. Input: the room name"). The agent sends the
+tool flow a message, `payload` the text the model wrote, and the flow answers with a **Link out** in `return`
+mode, as it would a Link call. The model reads the answer, may call more tools, then answers.
+
+In the picture, "Is it warm enough in the living room? Turn the heating on if it is under 19 °C." made Claude
+ask `temperature` (17.5), then `heating` ("living room, on"), then answer "It was only 17.5 °C in the living
+room, which is under 19 °C, so I turned the heating on." `msg.llm.tools` lists the calls, with what each tool
+answered.
+
+It takes the same settings as Ask AI, and works with a local model too: pick one that supports tools in
+Ollama or LM Studio (`qwen3`, `llama3.2`…). **Max steps** (10) caps the rounds of tool calls, **Tool timeout**
+(30 s) the wait for each tool; a tool that does not answer in time is reported to the model as failed. Tool
+flows are read again for each message, so a new one is usable once deployed.
+
+The tool flows are the agent's reach: give it only the ones it may use. A voice assistant is the same flow
+with **wirefly-voice** around it: the transcript into the agent, its answer to the speech output.
+
 ## Example flows
 
-`examples/llm.yaml` turns a sentence into a command with Claude and a JSON schema (the first picture). Set the
-API key, or `ANTHROPIC_API_KEY`, or switch **Provider** to `openai` for Ollama.
+`examples/llm.yaml` turns a sentence into a command with Claude and a JSON schema (the first picture), and
+`examples/agent.yaml` is the agent with two tools of the last one. Set the API key, or `ANTHROPIC_API_KEY`, or
+switch **Provider** to `openai` for Ollama.
 
-After installing the pack, copy it into the project's `flows/` folder and restart Wirefly:
+After installing the pack, copy them into the project's `flows/` folder and restart Wirefly:
 
 ```bash
-cp examples/llm.yaml <project>/flows/
+cp examples/llm.yaml examples/agent.yaml <project>/flows/
 ```
 
 ## Test flows
 
 `examples/tests` is a Wirefly project that checks Ask AI without a real model: HTTP-in nodes of the same
 Wirefly play an OpenAI-compatible server and Anthropic's API. It checks a text answer, a JSON answer, a server
-out of reach, Claude's request (the server-side fallback included) and a refusal. It needs no key and no
-network. **All tests** turns green on the **Tests** page when the 5 checks pass, which takes a few seconds.
+out of reach, Claude's request (the server-side fallback included), a refusal, and the agent calling a tool flow
+with both APIs. It needs no key and no network. **All tests** turns green on the **Tests** page when the 7
+checks pass, which takes a few seconds.
 
 ```bash
 cp -r examples/tests/{flows,dashboard.yaml,wirefly.yaml} <project>/   # an empty project: they replace its flows
