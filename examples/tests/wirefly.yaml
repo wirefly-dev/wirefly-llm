@@ -1,6 +1,6 @@
 name: llm-tests
 flows:
-- summary
+- llm-summary
 - openai
 - anthropic
 - agent

@@ -1,7 +1,7 @@
-id: summary
+id: llm-summary
 label: Summary
 nodes:
-- id: summary-in
+- id: llm-summary-in
   type: link-in
   x: 0
   y: 0
@@ -9,19 +9,19 @@ nodes:
     name: results
     channel: llm-tests-results
   wires:
-  - - summary-count
-- id: summary-count
+  - - llm-summary-count
+- id: llm-summary-count
   type: function
   x: 230
   y: 0
   config:
     name: count the results
     code:
-      $file: summary/summary-count.py
+      $file: llm-summary/llm-summary-count.py
   wires:
-  - - summary-light
-    - summary-text
-- id: summary-light
+  - - llm-summary-light
+    - llm-summary-text
+- id: llm-summary-light
   type: ui-light
   x: 460
   y: 0
@@ -31,7 +31,7 @@ nodes:
     label: All tests
     property: ok
   wires: []
-- id: summary-text
+- id: llm-summary-text
   type: ui-text
   x: 460
   y: 90
